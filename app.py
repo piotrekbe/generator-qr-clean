@@ -34,22 +34,28 @@ st.title("🔳 Generator SAMYCH Kodów QR")
 st.info("Aplikacja generuje pliki PDF zawierające wyłącznie kod QR (bez tekstów i kwot).")
 st.markdown("---")
 
-uploaded_file = st.file_uploader("Wgraj plik CSV", type="csv")
+uploaded_file = st.file_uploader("Wgraj plik CSV lub TXT", type=["csv", "txt"])
 
 if uploaded_file:
     @st.cache_data
-    def process_csv(file_bytes):
-        content = file_bytes.decode("utf-8").splitlines()
-        if not content: return "Paczka", []
+    def process_file(file_bytes):
+        content = [line.strip() for line in file_bytes.decode("utf-8-sig").splitlines() if line.strip()]
+        if not content:
+            return "Paczka", [], False
         
-        # Pierwszy wiersz to nazwa paczki (np. Gala26_Kawa)
-        package_name = content[0].strip().replace(" ", "_")
-        # Kody zaczynają się od drugiego wiersza
-        k_raw = content[1:]
+        first_line = content[0]
+        has_header = not first_line.isdigit()
         
-        return package_name, [k.strip() for k in k_raw if k.strip()]
+        if has_header:
+            package_name = first_line.replace(" ", "_")
+            k_raw = content[1:]
+        else:
+            package_name = os.path.splitext(uploaded_file.name)[0].replace(" ", "_")
+            k_raw = content
+        
+        return package_name, k_raw, has_header
 
-    package_name, all_kody = process_csv(uploaded_file.getvalue())
+    package_name, all_kody, has_header = process_file(uploaded_file.getvalue())
     total = len(all_kody)
     
     st.success(f"Wczytano {total} kodów. Nazwa projektu: **{package_name}**")
@@ -78,8 +84,8 @@ if uploaded_file:
         
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
             for i, kod in enumerate(current_batch):
-                # Numeracja: Numer wiersza w CSV (kody zaczynają się od wiersza 2)
-                row_number = s_idx + i + 2
+                # Numeracja: Numer wiersza w pliku (jeśli jest nagłówek, kody zaczynają się od wiersza 2)
+                row_number = s_idx + i + (2 if has_header else 1)
                 
                 pdf_data = generate_pdf(kod)
                 filename = f"{row_number}_{kod}.pdf"
